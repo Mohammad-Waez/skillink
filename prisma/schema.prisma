@@ -1,0 +1,337 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+// ───────────────── Enums ─────────────────
+enum Role {
+   USER
+   COMPANY 
+   ADMIN 
+   }
+enum SessionPreference { 
+  ONLINE 
+IN_PERSON 
+BOTH
+ }
+enum SessionType {
+   ONLINE
+    IN_PERSON 
+    }
+enum SkillKind {
+   OFFER
+    WANT 
+    }
+enum CompanyStatus { 
+  PENDING 
+  APPROVED 
+  REJECTED 
+  }
+enum RequestStatus {
+   PENDING
+    OFFERED
+     REJECTED 
+     ACCEPTED 
+     CANCELLED
+      EXPIRED 
+      }
+enum AgreementStatus { 
+  ACTIVE
+   DELIVERED 
+   COMPLETED 
+   CANCELLED 
+   DISPUTED 
+   }
+enum DisputeStatus { 
+  OPEN 
+  AWAITING_PROVIDER 
+  RESOLVED 
+  }
+enum DisputeDecision {
+   FOR_PROVIDER
+    FOR_STUDENT
+     SPLIT 
+     }
+enum HourTxType { 
+  GIFT
+   PURCHASE 
+   RESERVE 
+   
+   TRANSFER 
+   REFUND 
+   MONTHLY_GRANT
+    }
+enum WorkshopStatus {
+   OPEN
+    FULL
+     DONE
+      CANCELLED 
+      }
+enum RegistrationStatus { 
+  REGISTERED 
+  WITHDRAWN 
+  }
+enum PaymentType { 
+  SUBSCRIPTION
+  HOURS 
+  WORKSHOP
+   COMPANY_PACKAGE 
+   }
+
+model User {
+  id                Int               @id @default(autoincrement())
+  name              String
+  email             String            @unique
+  phone             String            @unique
+  passwordHash      String
+  role              Role              @default(USER)
+  isActive          Boolean           @default(true)
+  hoursBalance      Int               @default(0)
+  hoursReserved     Int               @default(0)
+  sessionPreference SessionPreference @default(BOTH)
+  location          String?
+  avatarUrl         String?
+  untilPremium      DateTime?
+  refreshTokenHash  String?
+  companyId         Int?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  company              Company?               @relation("CompanyEmployees", fields: [companyId], references: [id])
+  ownedCompany         Company?               @relation("CompanyOwner")
+  skills               SkillUser[]
+  requestsAsStudent    Request[]              @relation("RequestStudent")
+  requestsAsProvider   Request[]              @relation("RequestProvider")
+  agreementsAsStudent  Agreement[]            @relation("AgreementStudent")
+  agreementsAsProvider Agreement[]            @relation("AgreementProvider")
+  hourTransactions     HourTransaction[]
+  ratingsGiven         Rating[]               @relation("RatingRater")
+  ratingsReceived      Rating[]               @relation("RatingRated")
+  workshops            Workshop[]
+  registrations        WorkshopRegistration[]
+  payments             Payment[]
+
+  @@map("users")
+}
+
+model Company {
+  id               Int           @id @default(autoincrement())
+  ownerId          Int           @unique
+  name             String
+  status           CompanyStatus @default(PENDING)
+  packageExpiresAt DateTime?
+  lastGrantAt      DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  owner     User   @relation("CompanyOwner", fields: [ownerId], references: [id])
+  employees User[] @relation("CompanyEmployees")
+
+  @@map("companies")
+}
+
+model Category {
+  id        Int         @id @default(autoincrement())
+  name      String      @unique
+  isHidden  Boolean     @default(false)
+  createdAt DateTime    @default(now())
+  skills    SkillUser[]
+  workshops Workshop[]
+
+  @@map("categories")
+}
+
+model SkillUser {
+  id          Int       @id @default(autoincrement())
+  userId      Int
+  categoryId  Int
+  kind        SkillKind
+  description String
+  isPrimary   Boolean   @default(false)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id])
+  category Category  @relation(fields: [categoryId], references: [id])
+  requests Request[]
+
+  @@index([categoryId, kind])
+  @@index([userId])
+  @@map("skills_user")
+}
+
+model Request {
+  id                Int           @id @default(autoincrement())
+  studentId         Int
+  providerId        Int
+  skillId           Int
+  description       String
+  status            RequestStatus @default(PENDING)
+  offerHours        Int?
+  offerDeliveryDays Int?
+  offerSessionType  SessionType?
+  expiresAt         DateTime
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  student   User       @relation("RequestStudent", fields: [studentId], references: [id])
+  provider  User       @relation("RequestProvider", fields: [providerId], references: [id])
+  skill     SkillUser  @relation(fields: [skillId], references: [id])
+  agreement Agreement?
+
+  @@index([studentId])
+  @@index([providerId])
+  @@index([status, expiresAt])
+  @@map("requests")
+}
+
+model Agreement {
+  id            Int             @id @default(autoincrement())
+  requestId     Int             @unique
+  studentId     Int
+  providerId    Int
+  hours         Int
+  deliveryDate  DateTime
+  sessionType   SessionType
+  status        AgreementStatus @default(ACTIVE)
+  deliveredAt   DateTime?
+  autoConfirmAt DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  request      Request           @relation(fields: [requestId], references: [id])
+  student      User              @relation("AgreementStudent", fields: [studentId], references: [id])
+  provider     User              @relation("AgreementProvider", fields: [providerId], references: [id])
+  dispute      Dispute?
+  transactions HourTransaction[]
+  ratings      Rating[]
+
+  @@index([studentId])
+  @@index([providerId])
+  @@index([status, autoConfirmAt])
+  @@map("agreements")
+}
+
+model HourTransaction {
+  id          Int        @id @default(autoincrement())
+  userId      Int
+  agreementId Int?
+  type        HourTxType
+  amount      Int
+  note        String?
+  createdAt   DateTime   @default(now())
+
+  user      User       @relation(fields: [userId], references: [id])
+  agreement Agreement? @relation(fields: [agreementId], references: [id])
+
+  @@index([userId, createdAt])
+  @@map("transactions_hour")
+}
+
+model Dispute {
+  id             Int              @id @default(autoincrement())
+  agreementId    Int              @unique
+  reason         String
+  providerReply  String?
+  status         DisputeStatus    @default(AWAITING_PROVIDER)
+  decision       DisputeDecision?
+  providerHours  Int?
+  replyDeadline  DateTime
+  resolvedAt     DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  agreement Agreement @relation(fields: [agreementId], references: [id])
+
+  @@index([status, replyDeadline])
+  @@map("disputes")
+}
+
+model Rating {
+  id          Int      @id @default(autoincrement())
+  agreementId Int?
+  workshopId  Int?
+  raterId     Int
+  ratedId     Int
+  stars       Int
+  comment     String?
+  createdAt   DateTime @default(now())
+
+  agreement Agreement? @relation(fields: [agreementId], references: [id])
+  workshop  Workshop?  @relation(fields: [workshopId], references: [id])
+  rater     User       @relation("RatingRater", fields: [raterId], references: [id])
+  rated     User       @relation("RatingRated", fields: [ratedId], references: [id])
+
+  @@unique([agreementId, raterId])
+  @@unique([workshopId, raterId])
+  @@index([ratedId])
+  @@map("ratings")
+}
+
+model Workshop {
+  id              Int            @id @default(autoincrement())
+  providerId      Int
+  categoryId      Int
+  title           String
+  description     String
+  sessionType     SessionType
+  location        String?
+  startsAt        DateTime
+  seats           Int
+  price           Decimal        @db.Decimal(10, 2)
+  status          WorkshopStatus @default(OPEN)
+  platformFee     Decimal?       @db.Decimal(10, 2)
+  providerEarning Decimal?       @db.Decimal(10, 2)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  provider      User                   @relation(fields: [providerId], references: [id])
+  category      Category               @relation(fields: [categoryId], references: [id])
+  registrations WorkshopRegistration[]
+  ratings       Rating[]
+
+  @@index([status, startsAt])
+  @@map("workshops")
+}
+
+model WorkshopRegistration {
+  id         Int                @id @default(autoincrement())
+  workshopId Int
+  userId     Int
+  feePaid    Decimal            @db.Decimal(10, 2)
+  status     RegistrationStatus @default(REGISTERED)
+  createdAt  DateTime           @default(now())
+
+  workshop Workshop @relation(fields: [workshopId], references: [id])
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@unique([workshopId, userId])
+  @@map("registrations_workshop")
+}
+
+model Payment {
+  id        Int         @id @default(autoincrement())
+  userId    Int
+  type      PaymentType
+  amount    Decimal     @db.Decimal(10, 2)
+  createdAt DateTime    @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([type, createdAt])
+  @@map("payments")
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}
